@@ -66,9 +66,26 @@ test('a partial lookup cannot establish uniqueness, and each other line keeps it
   assert.deepEqual(items.map(row => row.matches), [[], [], []]);
 });
 
-test('preview requires at least one supported official game before querying', async () => {
+test('ChaosTCG matches YuYu-Tei printings by number and rarity across result pages', async () => {
+  const rr = printing('chaos', 'YZ-001', 'RR', 'Card');
+  const sr = {...rr, rarity: 'SR'};
+  const urls = [];
+  const importer = createPurchaseImporter({request: async url => {
+    urls.push(url);
+    if (urls.length === 1) return ok({items: [rr, {...sr, card_number: 'YZ-001SP'}], next_page: 2});
+    return ok({items: [sr, {...rr, name: 'Alternate printing'}], next_page: null});
+  }});
+  const {items} = await importer.preview(receipt(['ChaosTCG'],
+    'YZ-001 SR Card 180円 数量:2', 'YZ-001 RR Card 180円 数量:1', 'YZ-001 SP Card 180円 数量:1'));
+  assert.deepEqual(urls, [1, 2].map(page => `/api/search?game=chaos&page=${page}&keyword=YZ-001`));
+  assert.deepEqual(items.map(row => row.status), ['matched', 'ambiguous', 'missing']);
+  assert.deepEqual(items[0].matches, [{...sr, game: 'ChaosTCG', source: 'yuyutei', is_official: false}]);
+  assert.equal(items[0].quantity, 2);
+});
+
+test('preview requires at least one supported game before querying', async () => {
   const importer = createPurchaseImporter({request: () => assert.fail('Unexpected request')});
-  for (const games of [undefined, [], ['ChaosTCG'], ['WS', 'Other']]) {
+  for (const games of [undefined, [], ['WS', 'Other']]) {
     await assert.rejects(importer.preview(receipt(games, '01-001 R Card 10円 数量:1')), /invalid_purchase_games/);
   }
 });

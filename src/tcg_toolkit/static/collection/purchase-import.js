@@ -1,9 +1,9 @@
-import {lookupSource} from '../catalog/card-sources.js';
+import {lookupItems, lookupSource} from '../catalog/card-sources.js';
 import {parseYuyuteiOrder} from './yuyutei-order.js';
 
 const fold = text => (text ?? '').normalize('NFKC').trim().toUpperCase();
 
-export const PURCHASE_GAMES = ['WSR', 'WS', 'WS EN', 'Lycee', 'PM', 'SEV', 'SEV EN'];
+export const PURCHASE_GAMES = ['WSR', 'WS', 'WS EN', 'Lycee', 'PM', 'SEV', 'SEV EN', 'ChaosTCG'];
 
 function matchPrinting(row, lookup) {
   if (lookup.failed) return {...row, matches: [], status: 'failed'};
@@ -13,6 +13,23 @@ function matchPrinting(row, lookup) {
 }
 
 export function createPurchaseImporter({inventory, request}) {
+  async function findPrintings(game, number, signal) {
+    const matches = [];
+    let page = 1;
+    do {
+      const source = lookupSource(game, number, page);
+      const url = source.marketplace ? source.url : source.url + '&exact=true';
+      const response = await request(url, {cache: 'no-store', signal});
+      if (!response.ok) throw new Error('purchase_lookup_failed');
+      const data = await response.json();
+      signal?.throwIfAborted();
+      const cards = lookupItems(source, data.items);
+      matches.push(...cards.filter(card => fold(card.game) === fold(game) && fold(card.card_number) === fold(number)));
+      page = source.marketplace ? data.next_page : null;
+    } while (page);
+    return matches;
+  }
+
   async function preview({source, text, games}, signal) {
     if (source !== 'yuyutei') throw new Error('unsupported_purchase_source');
     if (!Array.isArray(games) || !games.length || games.some(game => !PURCHASE_GAMES.includes(game)))
@@ -31,14 +48,9 @@ export function createPurchaseImporter({inventory, request}) {
     async function worker() {
       for (const {number, game, lookup} of queue) {
         signal?.throwIfAborted();
-        const {url} = lookupSource(game, number);
         try {
-          const response = await request(url + '&exact=true', {cache: 'no-store', signal});
-          if (!response.ok) throw new Error('purchase_lookup_failed');
-          const data = await response.json();
-          signal?.throwIfAborted();
-          const exact = data.items.filter(card => fold(card.game) === fold(game) && fold(card.card_number) === fold(number));
-          lookup.cards.push(...exact);
+          const cards = await findPrintings(game, number, signal);
+          lookup.cards.push(...cards);
         } catch (error) {
           if (signal?.aborted || error.name === 'AbortError') throw error;
           lookup.failed = true;
