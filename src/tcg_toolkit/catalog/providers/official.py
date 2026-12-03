@@ -33,61 +33,30 @@ def parse_lycee(html, base=LYCEE_SEARCH, *, separate_rows=False):
 
 WS_SEARCH = 'https://ws-tcg.com/manage/CardListUser/searchJson'
 WS_IMAGES = 'https://ws-tcg.com/wordpress/wp-content/images/cardlist/'
+WSR_SEARCH = 'https://ws-rose.com/manage/card-list-user/list'
+WSR_IMAGES = 'https://ws-rose.com/wordpress/wp-content/images/cardlist/'
 
 
-def parse_ws(data):
+def parse_ws(data, game='WS'):
+    image_base = WSR_IMAGES if game == 'WSR' else WS_IMAGES
     if not isinstance(data, dict) or not isinstance(data.get('items'), list):
         raise ValueError('Unrecognized official WS response')
+    if game == 'WSR':
+        total = data.get('total')
+        if type(total) is not int or total < len(data['items']) or (total and not data['items']):
+            raise ValueError('Inconsistent WSR result count')
     items = []
     for row in data['items']:
         if not isinstance(row, dict) or any(not isinstance(row.get(k), str) or not row[k].strip()
                                            for k in ('card_number', 'card_name', 'rare')):
             raise ValueError('Invalid official WS card')
         picture = row.get('picture')
-        image = urljoin(WS_IMAGES, picture) if isinstance(picture, str) and picture else None
-        if image and not image.startswith(WS_IMAGES):
+        image = urljoin(image_base, picture) if isinstance(picture, str) and picture else None
+        if image and not image.startswith(image_base):
             image = None
-        items.append(dict(game='WS', card_number=row['card_number'], name=row['card_name'],
+        items.append(dict(game=game, card_number=row['card_number'], name=row['card_name'],
                           rarity=row['rare'], image_url=image))
     return items
-
-
-WSR_SEARCH = 'https://ws-rose.com/cardlist/searchresults/'
-WSR_DETAIL = 'https://ws-rose.com/cardlist/'
-
-
-def parse_wsr(html, *, fragment=False):
-    soup = BeautifulSoup(html, 'html.parser')
-    hits = soup.select_one('.search-Hits span')
-    if not fragment and hits is None:
-        raise ValueError('Unrecognized WSR search page')
-    total = None if fragment else int(hits.get_text(strip=True).replace(',', ''))
-    items = []
-    selector = '.card-Item a[href]' if fragment else '.cardlist-Result_Item .card-Item a[href]'
-    for link in soup.select(selector):
-        number = parse_qs(urlsplit(link['href']).query).get('cardno', [''])[0]
-        image = link.select_one('img[src]')
-        if not number or image is None or not image.get('alt'):
-            raise ValueError('Invalid WSR card row')
-        image_url = urljoin(WSR_SEARCH, image['src'])
-        if not image_url.startswith('https://ws-rose.com/'):
-            image_url = None
-        items.append(dict(game='WSR', card_number=number, name=image['alt'], image_url=image_url))
-    if total and not items:
-        raise ValueError('Missing WSR results')
-    return items, total
-
-
-def wsrose_rarity(html, number):
-    soup = BeautifulSoup(html, 'html.parser')
-    fields = {}
-    for term in soup.select('dt'):
-        value = term.find_next_sibling('dd')
-        if value:
-            fields[term.get_text(strip=True)] = value.get_text(strip=True)
-    if fields.get('カード番号') != number or not fields.get('レアリティ'):
-        raise ValueError('Invalid WSR detail')
-    return fields['レアリティ']
 
 
 PM_SEARCH = 'http://www.p-memories.com/card_product_list_page'

@@ -8,9 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..auth.dependencies import current_user
 from .providers.official import (
-    LYCEE_SEARCH, PM_SEARCH, SEV_DETAIL, SEV_EN_DETAIL, WS_EN_SEARCH, WS_SEARCH, WSR_DETAIL,
-    WSR_SEARCH, parse_lycee, parse_pm, parse_sev, parse_sev_en, parse_ws, parse_ws_en, parse_wsr,
-    wsrose_rarity,
+    LYCEE_SEARCH, PM_SEARCH, SEV_DETAIL, SEV_EN_DETAIL, WS_EN_SEARCH, WS_SEARCH, WSR_SEARCH,
+    parse_lycee, parse_pm, parse_sev, parse_sev_en, parse_ws, parse_ws_en,
 )
 
 router = APIRouter(prefix='/api/official', dependencies=[Depends(current_user)])
@@ -76,61 +75,49 @@ def search(word: str = Query(min_length=1, max_length=100), exact: bool = False)
         raise HTTPException(502, detail='official_unavailable') from exc
 
 
-@router.get('/ws/search')
-def search_ws(word: str = Query(min_length=1, max_length=100), exact: bool = False):
+def _search_ws_catalog(game, word, exact):
     if not word.strip():
         raise HTTPException(422, detail='empty_keyword')
+    url = WSR_SEARCH if game == 'WSR' else WS_SEARCH
+    keyword = word.strip()
     try:
         with httpx.Client(timeout=20, follow_redirects=True) as client:
-            response = client.get(WS_SEARCH, params={'keyword': word.strip()})
+            response = client.get(url, params={'keyword': keyword})
             response.raise_for_status()
             data = response.json()
-            items = parse_ws(data)
+            items = parse_ws(data, game)
             total = int(data.get('total', len(items)))
             if exact:
                 def next_page(page):
-                    result = client.get(WS_SEARCH, params={'keyword': word.strip(), 'page': page})
+                    result = client.get(url, params={'keyword': keyword, 'page': page})
                     result.raise_for_status()
                     data = result.json()
                     if data.get('page') != page or data.get('total') != total:
                         raise ValueError('Inconsistent WS search page')
-                    return parse_ws(data)
-                return {'items': _printings(_all_reported(items, total, next_page), word)}
-            return {'items': items, 'total': total}
+                    return parse_ws(data, game)
+                items = _printings(_all_reported(items, total, next_page), keyword)
+                if game == 'WS':
+                    return {'items': items}
+                total = len(items)
+            elif game == 'WSR':
+                # Keep an exact printing in the five-card picker when prefix matches precede it.
+                items.sort(key=lambda item: item['card_number'].casefold() != keyword.casefold())
+                items = items[:5]
+        return {'items': items, 'total': total}
     except httpx.TimeoutException as exc:
         raise HTTPException(504, detail='official_timeout') from exc
     except (httpx.HTTPError, ValueError, TypeError) as exc:
         raise HTTPException(502, detail='official_unavailable') from exc
 
 
+@router.get('/ws/search')
+def search_ws(word: str = Query(min_length=1, max_length=100), exact: bool = False):
+    return _search_ws_catalog('WS', word, exact)
+
+
 @router.get('/wsr/search')
 def search_wsr(word: str = Query(min_length=1, max_length=100), exact: bool = False):
-    if not word.strip():
-        raise HTTPException(422, detail='empty_keyword')
-    try:
-        with httpx.Client(timeout=20, follow_redirects=True) as client:
-            response = client.get(WSR_SEARCH, params={'keyword': word.strip()})
-            response.raise_for_status()
-            items, total = parse_wsr(response.text)
-            if exact:
-                def next_page(page):
-                    html = _extra_page(client, WSR_SEARCH, word.strip(), 'image', page)
-                    return parse_wsr(html, fragment=True)[0]
-                items = _printings(_all_reported(items, total, next_page), word)
-            else:
-                # Keep an exact printing in the five-card picker when prefix matches precede it.
-                wanted = word.strip().casefold()
-                items.sort(key=lambda item: item['card_number'].casefold() != wanted)
-                items = items[:5]
-            for item in items:
-                detail = client.get(WSR_DETAIL, params={'cardno': item['card_number']})
-                detail.raise_for_status()
-                item['rarity'] = wsrose_rarity(detail.text, item['card_number'])
-        return {'items': items, 'total': len(items) if exact else total}
-    except httpx.TimeoutException as exc:
-        raise HTTPException(504, detail='official_timeout') from exc
-    except (httpx.HTTPError, ValueError) as exc:
-        raise HTTPException(502, detail='official_unavailable') from exc
+    return _search_ws_catalog('WSR', word, exact)
 
 
 @router.get('/pm/search')

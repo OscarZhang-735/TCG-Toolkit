@@ -11,7 +11,8 @@ from tcg_toolkit.catalog.providers.rarity import fill_rarities
 @pytest.mark.parametrize('shop,game,number,files,expected', [
     ('hobbystation', 'ws', 'WS-WE49-56SP', ['official_ws.json'], 'SP'),
     ('hobbystation', 'ws', 'WS-WE49-56S', ['official_ws.json'], None),
-    ('hobbystation', 'wsr', 'WR-R13-001', ['official_wsr.html', 'official_wsr_detail.html'], 'RR'),
+    ('hobbystation', 'wsr', 'WR-R01-047', ['official_wsr.json'], 'C'),
+    ('yuyutei', 'wsr', 'OS01/R01-047S', ['official_wsr.json'], 'SR'),
     ('cardmax', 'sev', 'CP04-021', ['official_sev.html'], 'LG'),
 ])
 def test_official_printing(monkeypatch, shop, game, number, files, expected):

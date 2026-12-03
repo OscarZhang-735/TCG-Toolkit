@@ -27,24 +27,27 @@ def test_ws_versions():
     assert [x['rarity'] for x in items] == ['N', 'BDR', 'SP']
 
 
-def test_wsr_api(client, monkeypatch):
-    detail = fixture('official_wsr_detail.html')
+def test_wsr_distinguishes_no_matches_from_an_incomplete_result():
+    assert official.parse_ws({'total': 0, 'items': []}, 'WSR') == []
+    for data in ({'items': []}, {'total': 1, 'items': []}):
+        with pytest.raises(ValueError):
+            official.parse_ws(data, 'WSR')
 
+
+def test_wsr_api(client, monkeypatch):
     def get(self, url, *, params, **kwargs):
-        if url == official.WSR_SEARCH:
-            assert params == {'keyword': 'OS13/R13-001'}
-            text = fixture('official_wsr.html')
-        else:
-            assert url == official.WSR_DETAIL
-            number = params['cardno']
-            rarity = {'OS13/R13-001': 'RR', 'OS13/R13-001OFR': 'OFR', 'OS13/R13-001SEC': 'SEC'}[number]
-            text = detail.replace('OS13/R13-001', number).replace('RR', rarity)
-        return httpx.Response(200, text=text, request=httpx.Request('GET', url))
+        assert url == 'https://ws-rose.com/manage/card-list-user/list'
+        assert params['keyword'] == 'OS01/R01-047'
+        return httpx.Response(200, json=json.loads(fixture('official_wsr.json')), request=httpx.Request('GET', url))
 
     monkeypatch.setattr(httpx.Client, 'get', get)
-    response = client.request('GET', '/api/official/wsr/search?word=OS13/R13-001')
+    response = client.request('GET', '/api/official/wsr/search?word=OS01/R01-047')
     assert response.status_code == 200
-    assert [r['rarity'] for r in response.json()['items']] == ['RR', 'OFR', 'SEC']
+    result = response.json()
+    assert result['total'] == 2
+    assert [r['rarity'] for r in result['items']] == ['C', 'SR']
+    assert result['items'][0]['game'] == 'WSR'
+    assert result['items'][0]['image_url'] == 'https://ws-rose.com/wordpress/wp-content/images/cardlist/os01/r01/os01_r01_047.png'
     client.headers.pop('Authorization')
     assert client.request('GET', '/api/official/wsr/search?word=test').status_code == 401
 
@@ -100,76 +103,86 @@ def test_ws_en_real_results():
         'WS EN', 'BD/WE34-E01', '"Astral Harmony" Nanami Hiromachi', 'RR')
 
 
-@pytest.mark.parametrize('search,search_url,file,selector,number', [
-    (official_routes.search_wsr, official.WSR_SEARCH, 'official_wsr.html', '.card-Item', 'OS13/R13-001'),
-    (official_routes.search_ws_en, official.WS_EN_SEARCH, 'official_ws_en.html', 'a[href*="?cardno="]', 'BD/WE34-E01'),
-])
-def test_exact_printing_after_first_five_prefix_matches(monkeypatch, search, search_url, file, selector, number):
-    page = BeautifulSoup(fixture(file), 'html.parser')
-    exact = page.select_one(selector)
+def test_wsr_exact_printing_after_first_five_prefix_matches(monkeypatch):
+    data = json.loads(fixture('official_wsr.json'))
+    exact = data['items'][0]
+    number = exact['card_number']
     variants = [number + suffix for suffix in ('S', 'SP', 'SSP', 'SEC', 'OFR')]
-    for variant in variants:
-        card = deepcopy(exact)
-        link = card if card.name == 'a' else card.find('a')
-        link['href'] = link['href'].replace('cardno=' + number, 'cardno=' + variant)
-        exact.insert_before(card)
-    page.select_one('.search-Hits span, .c-search__results-item span').string = '10'
+    data['items'] = [{**exact, 'card_number': variant} for variant in variants] + [exact]
+    data['total'] = len(data['items'])
 
     def get(self, url, *, params):
-        if url == search_url:
-            assert params == {'keyword': number}
-            content = str(page)
-        else:
-            assert url == official.WSR_DETAIL
-            content = fixture('official_wsr_detail.html').replace(number, params['cardno'])
-        return httpx.Response(200, text=content, request=httpx.Request('GET', url))
+        assert url == official.WSR_SEARCH
+        return httpx.Response(200, json=data, request=httpx.Request('GET', url))
 
     monkeypatch.setattr(httpx.Client, 'get', get)
-    result = search(number)
+    result = official_routes.search_wsr(number)
+    assert result['total'] == 6
     assert [item['card_number'] for item in result['items']] == [number, *variants[:4]]
 
 
-@pytest.mark.parametrize('search,search_url,file,selector,number,view', [
-    (official_routes.search_wsr, official.WSR_SEARCH, 'official_wsr.html',
-     '.card-Item', 'OS13/R13-001', 'image'),
-    (official_routes.search_ws_en, official.WS_EN_SEARCH, 'official_ws_en.html',
-     'a[href*="?cardno="]', 'BD/WE34-E01', 'text'),
-])
-def test_purchase_exact_printings_from_later_bushiroad_page(monkeypatch, search, search_url, file, selector, number, view):
-    first = BeautifulSoup(fixture(file), 'html.parser')
-    links = first.select(selector)
-    first.select_one('.search-Hits span, .c-search__results-item span').string = str(len(links) + 1)
+def test_ws_en_exact_printing_after_first_five_prefix_matches(monkeypatch):
+    number = 'BD/WE34-E01'
+    page = BeautifulSoup(fixture('official_ws_en.html'), 'html.parser')
+    exact = page.select_one('a[href*="?cardno="]')
+    variants = [number + suffix for suffix in ('S', 'SP', 'SSP', 'SEC', 'OFR')]
+    for variant in variants:
+        card = deepcopy(exact)
+        card['href'] = card['href'].replace('cardno=' + number, 'cardno=' + variant)
+        exact.insert_before(card)
+    page.select_one('.c-search__results-item span').string = '10'
+
+    def get(self, url, *, params):
+        assert url == official.WS_EN_SEARCH
+        assert params == {'keyword': number}
+        return httpx.Response(200, text=str(page), request=httpx.Request('GET', url))
+
+    monkeypatch.setattr(httpx.Client, 'get', get)
+    result = official_routes.search_ws_en(number)
+    assert [item['card_number'] for item in result['items']] == [number, *variants[:4]]
+
+
+def test_purchase_ws_en_exact_printings_from_later_page(monkeypatch):
+    number = 'BD/WE34-E01'
+    first = BeautifulSoup(fixture('official_ws_en.html'), 'html.parser')
+    links = first.select('a[href*="?cardno="]')
+    first.select_one('.c-search__results-item span').string = str(len(links) + 1)
     second = str(links[0])
 
     def get(self, url, *, params):
-        if url == search_url:
+        if url == official.WS_EN_SEARCH:
             content = str(first)
-        elif url == official.WSR_DETAIL:
-            assert params == {'cardno': number}
-            content = fixture('official_wsr_detail.html')
         else:
             assert url.endswith('/cardlist/cardsearch_ex')
-            assert params == {'keyword': number, 'view': view, 'page': 2}
+            assert params == {'keyword': number, 'view': 'text', 'page': 2}
             content = second
         return httpx.Response(200, text=content, request=httpx.Request('GET', url))
 
     monkeypatch.setattr(httpx.Client, 'get', get)
-    assert [row['card_number'] for row in search(number, exact=True)['items']] == [number, number]
+    assert [row['card_number'] for row in official_routes.search_ws_en(number, exact=True)['items']] == [number, number]
 
 
-def test_purchase_ws_requires_every_page_even_after_one_exact_match(monkeypatch):
-    first = json.loads(fixture('official_ws.json'))
+@pytest.mark.parametrize('search,file,endpoint', [
+    (official_routes.search_ws, 'official_ws.json', official.WS_SEARCH),
+    (official_routes.search_wsr, 'official_wsr.json', official.WSR_SEARCH),
+])
+def test_purchase_requires_every_json_page_even_after_one_exact_match(monkeypatch, search, file, endpoint):
+    first = json.loads(fixture(file))
     number = first['items'][0]['card_number']
-    pages = {1: {**first, 'total': 4}, 2: {**first, 'items': first['items'][:1], 'total': 4, 'page': 2}}
+    total = len(first['items']) + 1
+    pages = {1: {**first, 'total': total}, 2: {**first, 'items': first['items'][:1], 'total': total, 'page': 2}}
 
     def get(self, url, *, params):
+        assert url == endpoint and params['keyword'] == number
         return httpx.Response(200, json=pages[params.get('page', 1)], request=httpx.Request('GET', url))
     monkeypatch.setattr(httpx.Client, 'get', get)
-    assert len(official_routes.search_ws(number, exact=True)['items']) == 2
-    pages[2]['items'] = []
-    with pytest.raises(official_routes.HTTPException) as exc:
-        official_routes.search_ws(number, exact=True)
-    assert exc.value.status_code == 502
+    assert [row['card_number'] for row in search(number, exact=True)['items']] == [number, number]
+    second = pages[2]
+    for invalid in ({'items': []}, {'total': total + 1}):
+        pages[2] = {**second, **invalid}
+        with pytest.raises(official_routes.HTTPException) as exc:
+            search(number, exact=True)
+        assert exc.value.status_code == 502
 
 
 @pytest.mark.parametrize('search,file,number,page_link,next_page,selector', [

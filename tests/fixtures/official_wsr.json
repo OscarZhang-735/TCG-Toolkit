@@ -1,0 +1,19 @@
+{
+  "total": 2,
+  "page": 1,
+  "per_page": 15,
+  "items": [
+    {
+      "card_number": "OS01/R01-047",
+      "card_name": "興味本位の身体検査",
+      "rare": "C",
+      "picture": "os01/r01/os01_r01_047.png"
+    },
+    {
+      "card_number": "OS01/R01-047S",
+      "card_name": "興味本位の身体検査",
+      "rare": "SR",
+      "picture": "os01/r01/os01_r01_047s.png"
+    }
+  ]
+}

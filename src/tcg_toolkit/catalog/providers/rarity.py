@@ -5,18 +5,16 @@ from dataclasses import replace
 import httpx
 
 from ..models import Game, SearchSource
-from .official import (LYCEE_SEARCH, PM_SEARCH, SEV_DETAIL, WS_SEARCH, WSR_SEARCH, WSR_DETAIL,
-                       parse_lycee, parse_pm, parse_sev, parse_ws, parse_wsr, wsrose_rarity)
+from .official import (LYCEE_SEARCH, PM_SEARCH, SEV_DETAIL, WS_SEARCH, WSR_SEARCH,
+                       parse_lycee, parse_pm, parse_sev, parse_ws)
 
 
 def ws_catalog_search(game, keyword, timeout):
     url = WSR_SEARCH if game == Game.WSR else WS_SEARCH
     response = httpx.get(url, params={'keyword': keyword}, follow_redirects=True, timeout=timeout)
     response.raise_for_status()
-    if game == Game.WSR:
-        return parse_wsr(response.text)
     data = response.json()
-    cards = parse_ws(data)
+    cards = parse_ws(data, game.upper())
     return cards, int(data.get('total', len(cards)))
 
 
@@ -41,8 +39,6 @@ def fill_rarities(page, game, timeout):
         short = bool(prefix and page.source == SearchSource.HOBBYSTATION and number.startswith(prefix))
         key = number[len(prefix):] if short else number
         try:
-            if game == Game.WSR and '/' in key:
-                return wsrose_rarity(get(WSR_DETAIL, cardno=key).text, key)
             if game in (Game.WS, Game.WSR):
                 cards, total = ws_catalog_search(game, key, min(timeout, 5))
             elif game == Game.SEV:
@@ -61,10 +57,7 @@ def fill_rarities(page, game, timeout):
                 # PM reuses numbers such as 01-001 across titles.
                 matches = [c for c in matches if c['name'] == name]
             if len(matches) == 1:
-                card = matches[0]
-                if game == Game.WSR:
-                    return wsrose_rarity(get(WSR_DETAIL, cardno=card['card_number']).text, card['card_number'])
-                return card['rarity']
+                return matches[0]['rarity']
         except (httpx.HTTPError, ValueError, TypeError):
             return None
 
