@@ -1,16 +1,19 @@
 """HTTP lookups for official trading card catalogs."""
 from unicodedata import normalize
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import urljoin
 
 import httpx
 from bs4 import BeautifulSoup
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..auth.dependencies import current_user
+from .errors import SearchError
+from .models import Game, SearchSource
 from .providers.official import (
-    LYCEE_SEARCH, PM_SEARCH, SEV_DETAIL, SEV_EN_DETAIL, WS_EN_SEARCH, WS_SEARCH, WSR_SEARCH,
-    parse_lycee, parse_pm, parse_sev, parse_sev_en, parse_ws, parse_ws_en,
+    LYCEE_SEARCH, SEV_DETAIL, SEV_EN_DETAIL, WS_EN_SEARCH, WS_SEARCH, WSR_SEARCH,
+    parse_lycee, parse_sev, parse_sev_en, parse_ws, parse_ws_en,
 )
+from .search import create_searcher
 
 router = APIRouter(prefix='/api/official', dependencies=[Depends(current_user)])
 
@@ -122,33 +125,20 @@ def search_wsr(word: str = Query(min_length=1, max_length=100), exact: bool = Fa
 
 @router.get('/pm/search')
 def search_pm(word: str = Query(min_length=1, max_length=100), exact: bool = False):
-    if not word.strip():
+    """Keep the original PM lookup URL for clients that expect catalog-shaped results."""
+    keyword = word.strip()
+    if not keyword:
         raise HTTPException(422, detail='empty_keyword')
     try:
-        with httpx.Client(timeout=20, follow_redirects=False) as client:
-            params = {'s_flg': 'on', 'keyword_card': word.strip()}
-            matches, previous = [], None
-            page = 0  # Drupal's first results page is zero.
-            while True:
-                response = client.get(PM_SEARCH, params=params)
-                response.raise_for_status()
-                items = parse_pm(response.text)
-                if not exact:
-                    return {'items': items}
-                if items == previous:
-                    raise ValueError('Repeated PM search page')
-                matches.extend(_printings(items, word))
-                link = BeautifulSoup(response.text, 'html.parser').select_one('.pager-next a[href], a[rel~=next][href]')
-                if link is None:
-                    return {'items': matches}
-                page += 1
-                if parse_qs(urlsplit(link['href']).query).get('page') != [str(page)]:
-                    raise ValueError('Unrecognized PM next page')
-                previous = items
-                params['page'] = page
-    except httpx.TimeoutException as exc:
-        raise HTTPException(504, detail='official_timeout') from exc
-    except (httpx.HTTPError, ValueError) as exc:
+        with create_searcher(SearchSource.YUYUTEI, Game.PM) as searcher:
+            rows = searcher.iter_results(keyword) if exact else searcher.search_page(keyword).items
+            items = [dict(game='PM', card_number=row.card_number, name=row.name, rarity=row.rarity or '',
+                          image_url=row.image_url, source_url=row.product_url,
+                          source=SearchSource.YUYUTEI.value, is_official=False) for row in rows]
+        return {'items': _printings(items, keyword) if exact else items}
+    except SearchError as exc:
+        if isinstance(exc.__cause__, httpx.TimeoutException):
+            raise HTTPException(504, detail='official_timeout') from exc
         raise HTTPException(502, detail='official_unavailable') from exc
 
 

@@ -59,32 +59,6 @@ def parse_ws(data, game='WS'):
     return items
 
 
-PM_SEARCH = 'http://www.p-memories.com/card_product_list_page'
-
-
-def parse_pm(html):
-    soup = BeautifulSoup(html, 'html.parser')
-    if not soup.select_one('input[name="keyword_card"]'):
-        raise ValueError('Unrecognized PM search page')
-    items = []
-    for row in soup.select('table tbody tr'):
-        link = row.select_one('a.cardPreview[href]')
-        if link is None:
-            continue
-        cells = row.find_all('td', recursive=False)
-        if len(cells) < 6:
-            raise ValueError('Invalid PM card row')
-        rarity, number, name = (cells[i].get_text(' ', strip=True) for i in (0, 1, 5))
-        if not number or not name:
-            raise ValueError('Missing PM card metadata')
-        image = urljoin(PM_SEARCH, link['src']) if link.get('src') else None
-        if image and urlsplit(image).scheme not in ('http', 'https'):
-            image = None
-        items.append(dict(game='PM', card_number=number, name=name, rarity=rarity,
-                          image_url=image, source_url=urljoin(PM_SEARCH, link['href'])))
-    return items
-
-
 SEV_DETAIL = 'https://shadowverse-evolve.com/cardlist/'
 SEV_EN_DETAIL = 'https://en.shadowverse-evolve.com/cards/'
 SEV_EN_RARITIES = {'Bronze': 'B', 'Bronze Rare': 'B', 'Silver': 'S', 'Silver Rare': 'S',

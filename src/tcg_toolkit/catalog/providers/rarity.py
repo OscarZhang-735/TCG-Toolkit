@@ -5,8 +5,8 @@ from dataclasses import replace
 import httpx
 
 from ..models import Game, SearchSource
-from .official import (LYCEE_SEARCH, PM_SEARCH, SEV_DETAIL, WS_SEARCH, WSR_SEARCH,
-                       parse_lycee, parse_pm, parse_sev, parse_ws)
+from .official import (LYCEE_SEARCH, SEV_DETAIL, WS_SEARCH, WSR_SEARCH,
+                       parse_lycee, parse_sev, parse_ws)
 
 
 def ws_catalog_search(game, keyword, timeout):
@@ -19,12 +19,11 @@ def ws_catalog_search(game, keyword, timeout):
 
 
 def fill_rarities(page, game, timeout):
+    if game in (Game.PM, Game.CHAOS):
+        return page
     empty = (None, '', '-', '－', '—')
-    def identity(item):
-        return item.card_number, item.name if game == Game.PM else ''
-
-    keys = list(dict.fromkeys(identity(item) for item in page.items if item.rarity in empty))
-    if not keys or game == Game.CHAOS:
+    keys = list(dict.fromkeys(item.card_number for item in page.items if item.rarity in empty))
+    if not keys:
         return page
 
     def get(url, **params):
@@ -32,8 +31,7 @@ def fill_rarities(page, game, timeout):
         response.raise_for_status()
         return response
 
-    def lookup(identity):
-        number, name = identity
+    def lookup(number):
         # HS uses the shop prefix in place of the official series (e.g. WR-R01-001).
         prefix = {Game.WS: 'WS-', Game.WSR: 'WR-'}.get(game)
         short = bool(prefix and page.source == SearchSource.HOBBYSTATION and number.startswith(prefix))
@@ -43,8 +41,6 @@ def fill_rarities(page, game, timeout):
                 cards, total = ws_catalog_search(game, key, min(timeout, 5))
             elif game == Game.SEV:
                 cards = parse_sev(get(SEV_DETAIL, cardno=key).text, key)
-            elif game == Game.PM:
-                cards = parse_pm(get(PM_SEARCH, s_flg='on', keyword_card=key).text)
             else:
                 cards = parse_lycee(get(LYCEE_SEARCH, word=key).text)
             if short and '/' not in key:
@@ -53,9 +49,6 @@ def fill_rarities(page, game, timeout):
                 matches = [c for c in cards if c['card_number'].partition('/')[2] == key]
             else:
                 matches = [c for c in cards if c['card_number'] == key]
-            if game == Game.PM:
-                # PM reuses numbers such as 01-001 across titles.
-                matches = [c for c in matches if c['name'] == name]
             if len(matches) == 1:
                 return matches[0]['rarity']
         except (httpx.HTTPError, ValueError, TypeError):
@@ -63,5 +56,5 @@ def fill_rarities(page, game, timeout):
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         found = dict(zip(keys, pool.map(lookup, keys)))
-    return replace(page, items=[replace(item, rarity=found[identity(item)] or item.rarity)
+    return replace(page, items=[replace(item, rarity=found[item.card_number] or item.rarity)
                                 if item.rarity in empty else item for item in page.items])

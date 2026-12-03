@@ -79,10 +79,10 @@ class SearchProxyClient:
 
     relay_host = 'yuyu-tei.jp'
 
-    def __init__(self, *, transport=None):
+    def __init__(self, *, transport=None, follow_redirects=True):
         self.url = proxy_url()
         self.client = httpx.Client(transport=YuYuTeiProxyTransport(transport=transport, relay_host=self.relay_host),
-                                   follow_redirects=True, trust_env=False)
+                                   follow_redirects=follow_redirects, trust_env=False)
 
     def get(self, url, *, timeout):
         return self.client.get(url, timeout=timeout)

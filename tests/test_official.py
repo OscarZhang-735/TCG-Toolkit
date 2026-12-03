@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 from tcg_toolkit.catalog import official as official_routes
 from tcg_toolkit.catalog.providers import official
+from tcg_toolkit.catalog.providers.yuyutei import PMSearcher
 from test_cards import client
 
 
@@ -48,8 +49,12 @@ def test_wsr_api(client, monkeypatch):
     assert [r['rarity'] for r in result['items']] == ['C', 'SR']
     assert result['items'][0]['game'] == 'WSR'
     assert result['items'][0]['image_url'] == 'https://ws-rose.com/wordpress/wp-content/images/cardlist/os01/r01/os01_r01_047.png'
+
+
+@pytest.mark.parametrize('game', ['wsr', 'pm'])
+def test_official_search_requires_login(client, game):
     client.headers.pop('Authorization')
-    assert client.request('GET', '/api/official/wsr/search?word=test').status_code == 401
+    assert client.request('GET', f'/api/official/{game}/search?word=test').status_code == 401
 
 
 def test_ws_unreadable_response(client, monkeypatch):
@@ -60,28 +65,69 @@ def test_ws_unreadable_response(client, monkeypatch):
     assert client.request('GET', '/api/official/ws/search?word=WE49-56').status_code == 502
 
 
-def test_pm_metadata_and_duplicate_numbers():
-    items = official.parse_pm(fixture('official_pm.html'))
-    assert len(items) == 6
-    assert all(x['game'] == 'PM' and x['card_number'] == '01-001' for x in items)
-    assert items[0]['rarity'] == 'UC' and items[1]['rarity'] == 'R'
-    assert items[0]['name'] != items[1]['name']
+def test_pm_yuyutei_search_and_exact_printings(monkeypatch):
+    number = '01-011'
+    first = fixture('pm_1.html')
+    other_printing = BeautifulSoup(first, 'html.parser').select('.card-product')[2]
+    other_printing.select_one('span.border').string = number
+    second = (f'<main><div class="cards-list"><h3><span>SR</span></h3>{other_printing}</div>'
+              '<ul class="pagination"><li aria-current="page">2</li>'
+              '<li><a aria-label="Next" aria-disabled="true"></a></li></ul></main>')
+    pages = []
+
+    def respond(request):
+        assert request.url.copy_with(query=None) == httpx.URL('https://yuyu-tei.jp/sell/pm/s/search')
+        assert request.url.params['search_word'] == number
+        page = int(request.url.params.get('page', '1'))
+        pages.append(page)
+        return httpx.Response(200, text={1: first, 2: second}[page])
+
+    monkeypatch.setattr(PMSearcher, 'client_type', partial(httpx.Client, transport=httpx.MockTransport(respond)))
+    items = official_routes.search_pm(number)['items']
+    assert pages == [1]
+    assert [item['card_number'] for item in items] == ['01-011a', '01-034a', '01-003', number]
+    assert items[-1] == {
+        'game': 'PM', 'card_number': number, 'name': '平沢 唯', 'rarity': 'SR',
+        'image_url': 'https://card.yuyu-tei.jp/pm/100_140/kon/10018.jpg',
+        'source_url': 'https://yuyu-tei.jp/sell/pm/card/kon/10018',
+        'source': 'yuyutei', 'is_official': False,
+    }
+    pages.clear()
+    exact = official_routes.search_pm(number, exact=True)['items']
+    assert pages == [1, 2]
+    assert [(row['card_number'], row['rarity'], row['source_url']) for row in exact] == [
+        (number, 'SR', 'https://yuyu-tei.jp/sell/pm/card/kon/10018'),
+        (number, 'SR', 'https://yuyu-tei.jp/sell/pm/card/kon/10005'),
+    ]
 
 
-@pytest.mark.parametrize('location', ['http://127.0.0.1/', 'http://10.0.0.1/', 'https://other.example/'])
-def test_pm_rejects_redirect_without_following(monkeypatch, location):
+@pytest.mark.parametrize('timeout,expected', [(False, (502, 'official_unavailable')), (True, (504, 'official_timeout'))])
+def test_pm_yuyutei_errors(monkeypatch, timeout, expected):
+    def respond(request):
+        if timeout:
+            raise httpx.ReadTimeout('Timed out', request=request)
+        return httpx.Response(503)
+
+    monkeypatch.setattr(PMSearcher, 'client_type', partial(httpx.Client, transport=httpx.MockTransport(respond)))
+    with pytest.raises(official_routes.HTTPException) as exc:
+        official_routes.search_pm('01-011')
+    assert (exc.value.status_code, exc.value.detail) == expected
+
+
+def test_pm_rejects_redirect_without_following(monkeypatch):
     requests = []
 
     def respond(request):
         requests.append(request.url)
         assert len(requests) == 1
-        return httpx.Response(302, headers={'Location': location})
+        return httpx.Response(302, headers={'Location': 'https://other.example/'})
 
-    monkeypatch.setattr(httpx, 'Client', partial(httpx.Client, transport=httpx.MockTransport(respond)))
+    monkeypatch.setenv('TCG_SEARCH_PROXY_URL', '')
+    monkeypatch.setattr(httpx, 'HTTPTransport', lambda: httpx.MockTransport(respond))
     with pytest.raises(official_routes.HTTPException) as exc:
-        official_routes.search_pm('01-001')
+        official_routes.search_pm('01-011')
     assert (exc.value.status_code, exc.value.detail) == (502, 'official_unavailable')
-    assert requests == [httpx.URL(official.PM_SEARCH, params={'s_flg': 'on', 'keyword_card': '01-001'})]
+    assert requests == [httpx.URL('https://yuyu-tei.jp/sell/pm/s/search?search_word=01-011')]
 
 
 @pytest.mark.parametrize('parse,file,number,game,name,rarity', [
@@ -185,27 +231,21 @@ def test_purchase_requires_every_json_page_even_after_one_exact_match(monkeypatc
         assert exc.value.status_code == 502
 
 
-@pytest.mark.parametrize('search,file,number,page_link,next_page,selector', [
-    (official_routes.search, 'official_lycee.html', 'LO-1606',
-     '<div id="pagemenu"><button name="page" value="2">2</button></div>', 2, 'tr'),
-    (official_routes.search_pm, 'official_pm.html', '01-001',
-     '<ul class="pager"><li class="pager-next"><a href="?page=1">next</a></li></ul>', 1, 'table tbody tr'),
-])
-def test_purchase_table_printings_across_pages(monkeypatch, search, file, number, page_link, next_page, selector):
-    first = fixture(file)
+def test_purchase_lycee_printings_across_pages(monkeypatch):
+    number = 'LO-1606'
+    first = fixture('official_lycee.html')
     second = BeautifulSoup(first, 'html.parser')
-    for row in second.select(selector)[:-1]:
+    for row in second.select('tr')[:-1]:
         row.decompose()
-    first_matches = 1 if file == 'official_lycee.html' else 6
 
     def get(self, url, *, params):
         if 'page' in params:
-            assert params['page'] == next_page
+            assert params['page'] == 2
             content = str(second)
         else:
-            content = first + page_link
+            content = first + '<div id="pagemenu"><button name="page" value="2">2</button></div>'
         return httpx.Response(200, text=content, request=httpx.Request('GET', url))
 
     monkeypatch.setattr(httpx.Client, 'get', get)
-    items = search(number, exact=True)['items']
-    assert [item['card_number'] for item in items] == [number] * (first_matches + 1)
+    items = official_routes.search(number, exact=True)['items']
+    assert [item['card_number'] for item in items] == [number, number]

@@ -35,13 +35,20 @@ test('every distinct number queries every chosen catalog, regardless of its form
 });
 
 test('multiple records fail within one catalog or across catalogs even when a receipt name agrees', async () => {
-  const sameNumber = ['カードA', 'カードB'].map(name => printing('PM', '01-001', 'R', name));
+  const sameNumber = ['カードA', 'カードB'].map(name => printing('pm', '01-001', 'R', name));
   const importer = createPurchaseImporter({request: async url => {
     const {pathname, searchParams} = new URL(url, 'https://test.example');
-    const game = pathname.includes('/pm/') ? 'PM' : 'WS';
+    if (pathname === '/api/search' && searchParams.get('game') === 'pm') {
+      const number = searchParams.get('keyword');
+      if (number === '01-001') {
+        const page = Number(searchParams.get('page'));
+        return ok({items: [sameNumber[page - 1]], next_page: page === 1 ? 2 : null});
+      }
+      return ok({items: [printing('pm', number, 'R', 'PM')], next_page: null});
+    }
+    assert.equal(pathname, '/api/official/ws/search');
     const number = searchParams.get('word');
-    if (number === '01-001') return ok({items: game === 'PM' ? sameNumber : []});
-    return ok({items: [printing(game, number, 'R', game)]});
+    return ok({items: number === '01-001' ? [] : [printing('WS', number, 'R', 'WS')]});
   }});
   const {items} = await importer.preview(receipt(['WS', 'PM'],
     '01-001 R カードB 180円 数量:1', 'LO-1606-S R PM 180円 数量:1',

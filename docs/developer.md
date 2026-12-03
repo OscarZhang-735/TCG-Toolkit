@@ -941,6 +941,10 @@ XLSX 的 `Cards` 工作表以字段名作为表头，包含游戏、卡号、稀
 XLSX 文本不解析为公式，超过 15 位的数量以文本保留精度；文本超过单元格 32767 字符上限时
 返回 422 `export_xlsx_text_too_long`，页面提示改用 JSON。Web 安装依赖包含 XlsxWriter。
 
+## PM 与 ChaosTCG 卡牌库查询
+
+手动添加卡牌和导入购买记录时，PM 和 ChaosTCG 都通过 `GET /api/search` 查询游游亭，`game` 分别为 `pm` 和 `chaos`。旧版客户端仍可调用 `GET /api/official/pm/search?word=...`，该接口也从游游亭获取 PM 卡牌。
+
 ## WS 英文版卡牌库
 
 `WS EN` 是独立于 `WS` 的卡牌库品牌，接口标识及稀有度映射键为 `ws_en`。

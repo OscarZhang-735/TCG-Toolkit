@@ -13,6 +13,7 @@ from tcg_toolkit.catalog.providers.rarity import fill_rarities
     ('hobbystation', 'ws', 'WS-WE49-56S', ['official_ws.json'], None),
     ('hobbystation', 'wsr', 'WR-R01-047', ['official_wsr.json'], 'C'),
     ('yuyutei', 'wsr', 'OS01/R01-047S', ['official_wsr.json'], 'SR'),
+    ('yuyutei', 'pm', '01-011', [], None),
     ('cardmax', 'sev', 'CP04-021', ['official_sev.html'], 'LG'),
 ])
 def test_official_printing(monkeypatch, shop, game, number, files, expected):

@@ -1,9 +1,11 @@
 """YuYu-Tei keyword search and game-specific storefront paths."""
 import re
+from functools import partial
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from bs4 import Tag
 
+from ...external.search_proxy import SearchProxyClient
 from ..models import Game, SearchItem, SearchSource, StockStatus
 from ..pagination import PagedSearcher, _text
 
@@ -149,6 +151,7 @@ class WSSearcher(BaseSearcher):
 class PMSearcher(BaseSearcher):
     game = Game.PM
     search_path = "/sell/pm/s/search"
+    client_type = partial(SearchProxyClient, follow_redirects=False)
 
 
 class SEVSearcher(BaseSearcher):
