@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from ..catalog.identity import favorite_source
 from ..catalog.models import SearchSource
-from ..persistence.models import Favorite, Subscription, User
+from ..persistence.models import Favorite, Subscription, SubscriptionEmail, User
 from .products import fetch_product_snapshot
 from .recipients import notification_recipient
 from .schedule import scheduled_scan
@@ -56,6 +56,30 @@ def list_subscriptions(database, user_id):
         rows = db.scalars(select(Subscription).where(Subscription.user_id == user_id)
                           .order_by(Subscription.created_at.desc(), Subscription.id))
         return [_record(row) for row in rows]
+
+
+def _history_point(at, snapshot):
+    return dict(at=at, price=snapshot['price'], currency=snapshot['currency'],
+                stock_status=snapshot['stock_status'], stock_quantity=snapshot['stock_quantity'])
+
+
+def subscription_history(database, user_id, subscription_id):
+    with database.session() as db:
+        row = db.scalar(select(Subscription).where(Subscription.id == subscription_id,
+                                                  Subscription.user_id == user_id))
+        if row is None:
+            return None
+        # Each outbox entry can contain multiple cards. Filter batches before decoding.
+        batches = db.scalars(select(SubscriptionEmail.changes).where(
+            SubscriptionEmail.user_id == user_id, SubscriptionEmail.created_at >= row.created_at,
+            SubscriptionEmail.changes.contains(row.id)))
+        changes = [change for batch in batches for change in json.loads(batch)
+                   if change['subscription_id'] == row.id]
+        changes.sort(key=lambda change: change['checked_at'])
+        initial = changes[0]['before'] if changes else json.loads(row.snapshot)
+        points = [_history_point(row.created_at, initial)]
+        points.extend(_history_point(change['checked_at'], change['after']) for change in changes)
+        return dict(subscription_id=row.id, points=points)
 
 
 def subscribe(database, user_id, game, product_url):
