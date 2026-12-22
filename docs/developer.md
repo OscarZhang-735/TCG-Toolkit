@@ -879,11 +879,28 @@ WebUI 的搜索结果和收藏夹中，Hobby Station 商品使用与游游亭相
 | --- | --- |
 | `POST /api/subscriptions` | `{"game":"wsr","product_url":"https://yuyu-tei.jp/sell/wsr/card/OS01/10240"}`；继承当前用户的查询间隔；返回 200 和订阅记录 |
 | `GET /api/subscriptions` | 返回 `{"items":[订阅记录,…]}`，仅包含当前用户的订阅 |
+| `GET /api/subscriptions/{id}/history` | 返回本人本次订阅的全部价格和库存变化，按时间升序排列。已退订、不存在或属于其他用户时返回 404 `subscription_not_found` |
 | `GET /api/subscriptions/settings` | 返回当前用户的 `{"interval_hours":24,"next_check_at":1800086400}`，无需已有订阅或已验证邮箱 |
 | `PUT /api/subscriptions/settings` | `{"interval_hours":6}`；统一修改当前用户全部已有及未来订阅的间隔，返回与 GET 相同的设置 |
 | `DELETE /api/subscriptions/{id}` | 发送 JSON `{}`；取消自己的订阅，成功返回 204，不存在或属于其他用户返回 404 |
 
 订阅记录为 `id`、`item`、`created_at`、`checked_at`、`last_error`、`next_check_at`。`item` 包含 `game`、`name`、`card_number`、`rarity`、`image_url`、`product_url`、`price`、`currency`、`stock_quantity`、`stock_status`、`stock_text`；时间均为 Unix 秒。`checked_at` 为最近检查尝试所属的计划扫描时间（整点扫描即该整点，启动扫描为实际开始时间），失败时仍保留上次有效 `item`，错误代码放入 `last_error`。
+
+历史接口使用订阅记录的 `id`，一次返回全部数据，不分页。以下示例中，第二次记录时价格下降，商家只提供有货状态，未提供数量。
+
+```json
+{
+  "subscription_id": "a207fb41-74aa-492f-9b62-e2e605245cd0",
+  "points": [
+    {"at": 1800000000, "price": 100, "currency": "JPY", "stock_status": "in_stock", "stock_quantity": 5},
+    {"at": 1800086400, "price": 90, "currency": "JPY", "stock_status": "in_stock", "stock_quantity": null}
+  ]
+}
+```
+
+首点的 `at` 为订阅创建时间，后续为检测到变化的计划扫描时间，单位为 Unix 秒。价格、库存数量或库存状态任一变化时返回完整数据点。库存数量未知时为 `null`，明确为零时为 `0`。检查失败或没有变化时不追加点。重新订阅从新订阅的初始值开始。
+
+历史依赖 `subscription_emails.changes` 中保留的变更记录，与邮件投递结果无关。首点取首次变更前的值，没有变更记录时仅返回当前快照作为初始值。清理这些记录会导致历史缺失，也可能使初始值失真。
 
 创建时要求存在有效通知邮箱（已验证自定义邮箱或已验证注册邮箱），否则返回 403 `verified_email_required`。支持游游亭六个游戏、Hobby Station 的 Lycee、WS、WSR 和 Card Max 的 WS、SEV。使用收藏模块的 HTTPS 商品链接校验规则；去掉尾部 `/` 并统一主机名。查询参数、片段、其他域名、额外路径或编码路径不接受。名称、价格、库存由服务端获取，不采信客户端快照。
 
