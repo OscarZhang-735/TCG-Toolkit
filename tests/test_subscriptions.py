@@ -81,6 +81,50 @@ def worker(fetcher=None, now=None):
                               mailer=Mailer(), clock=lambda: now[0] if now else NOW)
 
 
+def test_history_only_includes_current_users_active_subscription(client):
+    saved = add(client)
+    path = '/api/subscriptions/' + saved['id']
+    assert worker(lambda game, url: snapshot(url, 90)).check_due()
+    alice = client.headers.pop('Authorization')
+    assert client.get(path + '/history').status_code == 401
+    login(client, 'bob')
+    response = client.get(path + '/history')
+    assert response.status_code == 404
+    assert response.json()['detail'] == 'subscription_not_found'
+    client.headers['Authorization'] = alice
+    assert client.request('DELETE', path, json={}).status_code == 204
+    assert client.get(path + '/history').status_code == 404
+    fresh = add(client)
+    assert worker(now=[NOW + 86400]).check_due()
+    response = client.get(f"/api/subscriptions/{fresh['id']}/history")
+    assert response.headers['cache-control'] == 'no-store'
+    assert response.json() == dict(subscription_id=fresh['id'], points=[
+        dict(at=fresh['created_at'], price=100, currency='JPY', stock_quantity=5, stock_status='in_stock')])
+
+
+def test_history_reconstructs_changes_across_batches_and_delivery_states(client):
+    saved = add(client)
+    add(client, URL.replace('10240', '10241'))
+    now = [NOW]
+    item = snapshot(price=90)
+    service = worker(lambda game, url: item.copy() if url == URL else snapshot(url, 42), now)
+    for state, quantity, status in [('sent', 5, 'in_stock'), ('failed', None, 'in_stock'),
+                                    ('cancelled', None, 'out_of_stock'), ('pending', 0, 'out_of_stock')]:
+        item.update(stock_quantity=quantity, stock_status=status)
+        assert service.check_due()
+        with app.state.database.session() as db:
+            db.scalar(select(SubscriptionEmail).where(SubscriptionEmail.created_at == now[0])).state = state
+        now[0] += 86400
+    assert service.check_due()  # Unchanged.
+    response = client.get(f"/api/subscriptions/{saved['id']}/history")
+    assert response.json() == dict(subscription_id=saved['id'], points=[
+        dict(at=saved['created_at'], price=100, currency='JPY', stock_quantity=5, stock_status='in_stock'),
+        dict(at=NOW, price=90, currency='JPY', stock_quantity=5, stock_status='in_stock'),
+        dict(at=NOW + 86400, price=90, currency='JPY', stock_quantity=None, stock_status='in_stock'),
+        dict(at=NOW + 172800, price=90, currency='JPY', stock_quantity=None, stock_status='out_of_stock'),
+        dict(at=NOW + 259200, price=90, currency='JPY', stock_quantity=0, stock_status='out_of_stock')])
+
+
 def test_subscription_idempotency_normalization_and_isolation(client, monkeypatch):
     saved = add(client, URL + '/')
     assert saved['item']['product_url'] == URL
@@ -213,6 +257,8 @@ def test_source_failure_preserves_baseline_and_other_cards_continue(client, fail
         row = db.get(Subscription, saved['id'])
         assert row.snapshot == json.dumps(saved['item'])
         assert row.last_error and row.checked_at == NOW
+    history = client.get(f"/api/subscriptions/{saved['id']}/history").json()
+    assert [point['at'] for point in history['points']] == [saved['created_at']]
     assert len(json.loads(emails()[0].changes)) == 1
     assert client.get('/api/favorites').json()['items'] == [
         {**other_favorite, 'item': snapshot(URL + '1', price=200), 'refreshed_at': NOW},
