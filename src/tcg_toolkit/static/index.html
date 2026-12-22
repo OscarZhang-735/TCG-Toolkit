@@ -869,6 +869,29 @@
 <button id="graded-delete-confirm" type="button"><i class="bi bi-trash3"></i><span data-i18n="cards_delete"></span></button>
 </div>
 </dialog>
+<dialog id="subscription-history-dialog" class="form-dialog history-dialog" aria-labelledby="subscription-history-title" aria-describedby="subscription-history-name">
+<div class="dialog-head"><h2 id="subscription-history-title" data-i18n="subscription_history"></h2>
+<button id="subscription-history-close" type="button" class="icon-button" autofocus data-i18n-aria-label="close" data-i18n-title="close"><i class="bi bi-x-lg"></i></button></div>
+<div class="history-card"><strong id="subscription-history-name"></strong><span id="subscription-history-card"></span><span id="subscription-history-started"></span></div>
+<p id="subscription-history-loading" class="field-hint" role="status" data-i18n="subscription_history_loading"></p>
+<p id="subscription-history-error" class="dialog-error" role="alert"></p>
+<button id="subscription-history-retry" type="button" class="secondary compact" hidden><i class="bi bi-arrow-counterclockwise"></i><span data-i18n="favorite_retry"></span></button>
+<div id="subscription-history-body" hidden>
+<div id="subscription-history-summary" class="stat-tiles"></div>
+<div id="subscription-history-notes"></div>
+<div id="subscription-history-ranges" class="history-ranges" role="group" data-i18n-aria-label="subscription_history_range"></div>
+<div id="subscription-history-charts" class="history-charts" tabindex="0" role="group" data-i18n-aria-label="subscription_history_charts">
+<div class="history-axis-titles"><span id="subscription-history-price-title"></span><span id="subscription-history-stock-title"></span></div>
+<div id="subscription-history-chart"></div>
+<div id="subscription-history-tooltip" class="history-tooltip" role="status" hidden></div>
+</div>
+<div class="history-foot"><span id="subscription-history-legend" class="history-legend"></span><span data-i18n="subscription_history_zoom_hint"></span></div>
+<h3 data-i18n="subscription_history_changes"></h3>
+<div class="history-table" tabindex="0" role="region" data-i18n-aria-label="subscription_history_changes"><table>
+<thead><tr><th data-i18n="subscription_history_time"></th><th data-i18n="price"></th><th data-i18n="stock"></th></tr></thead>
+<tbody id="subscription-history-rows"></tbody></table></div>
+</div>
+</dialog>
 <dialog id="image-dialog" class="image-dialog" aria-labelledby="preview-name">
 <button type="button" id="preview-close" class="icon-button preview-close" data-i18n-aria-label="close" data-i18n-title="close"><i class="bi bi-x-lg"></i></button>
 <figure><div class="preview-frame"><img id="preview-image" alt=""/><i class="bi bi-arrow-repeat spin preview-spinner" aria-hidden="true"></i></div>

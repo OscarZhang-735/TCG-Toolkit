@@ -97,3 +97,20 @@ test('a pending load cannot restore a subscription removed with its favorite', a
   assert.equal(model.state.ready, true);
   assert.deepEqual(model.state.records, []);
 });
+
+test('history reads one subscription, reports why it failed and can be aborted', async () => {
+  let reply = () => response({subscription_id: 'one', points: [{at: 1}]}), seen;
+  const model = createSubscriptions(() => {});
+  await model.activate(async (url, options) => url === '/api/subscriptions' ? response({items: [row]}) : (seen = [url, options], reply(options)));
+  const controller = new AbortController();
+  assert.deepEqual((await model.history(row, controller.signal)).points, [{at: 1}]);
+  assert.equal(seen[0], '/api/subscriptions/one/history'); assert.equal(seen[1].method, 'GET'); assert.equal(seen[1].signal, controller.signal);
+  reply = () => response({detail: 'subscription_not_found'}, 404);
+  await assert.rejects(model.history(row), error => error.detail === 'subscription_not_found');
+  reply = () => response(null, 500);
+  await assert.rejects(model.history(row), error => error.detail === undefined);
+  reply = ({signal}) => { signal.throwIfAborted(); };
+  controller.abort();
+  await assert.rejects(model.history(row, controller.signal), {name: 'AbortError'});
+  assert.deepEqual(model.state.records, [row]); assert.equal(model.state.messages.size, 0);
+});
