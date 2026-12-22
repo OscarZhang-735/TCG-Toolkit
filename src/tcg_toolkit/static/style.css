@@ -522,16 +522,16 @@ th.action-col, td.action-col { width: 1%; text-align: right; }
 .favorite-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .fav-actions { display: flex; gap: 4px; }
 /* Star and refresh share one look; [aria-pressed] must not pick up the view-toggle style. */
-button.fav-toggle, button.fav-refresh, button.fav-move, button.fav-subscribe, button.fav-toggle[aria-pressed=true], button.fav-subscribe[aria-pressed=true] {
+button.fav-toggle, button.fav-refresh, button.fav-move, button.fav-subscribe, button.fav-history, button.fav-toggle[aria-pressed=true], button.fav-subscribe[aria-pressed=true] {
   width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
   background: transparent; box-shadow: none; color: var(--color-text-muted); font-size: 16px;
 }
-button.fav-toggle:hover, button.fav-refresh:hover, button.fav-move:hover, button.fav-subscribe:hover { background: var(--color-hover); color: var(--color-text); }
+button.fav-toggle:hover, button.fav-refresh:hover, button.fav-move:hover, button.fav-subscribe:hover, button.fav-history:hover { background: var(--color-hover); color: var(--color-text); }
 button.fav-subscribe[aria-pressed=true] .bi-bell-fill { color: var(--color-primary); }
 button.fav-toggle:hover .bi-star { color: var(--color-favorite); }
 button.fav-toggle[aria-pressed=true] .bi-star-fill { color: var(--color-favorite); }
 button.fav-toggle[aria-pressed=true]:hover .bi-star-fill { color: var(--color-favorite-hover); }
-button.fav-toggle:disabled:hover, button.fav-refresh:disabled:hover, button.fav-move:disabled:hover, button.fav-subscribe:disabled:hover { background: transparent; }
+button.fav-toggle:disabled:hover, button.fav-refresh:disabled:hover, button.fav-move:disabled:hover, button.fav-subscribe:disabled:hover, button.fav-history:disabled:hover { background: transparent; }
 .card-image button.fav-toggle, .card-image button.fav-toggle[aria-pressed=true] {
   position: absolute; top: 8px; right: 8px; z-index: 3;
   background: var(--color-surface); box-shadow: var(--shadow-sm);
@@ -785,6 +785,65 @@ button.row-action:hover { background: var(--color-hover); color: var(--color-tex
   .stat-groups, .cards-form-grid, .cards-filter-grid { grid-template-columns: 1fr; }
   .stat-tile { flex: 1; min-width: 0; }
 }
+
+/* Subscription price and stock history */
+.form-dialog.history-dialog { width: min(760px, 94vw); }
+.history-card { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: -8px 0 16px; overflow-wrap: anywhere; }
+.history-card > span { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--color-text-muted); }
+#subscription-history-retry { margin-top: 12px; }
+.history-dialog .stat-tile { flex: 1; min-width: 0; padding: 10px 14px; }
+.history-value { font-size: 18px; font-weight: 700; }
+.history-charts { position: relative; margin: 12px 0 6px; border-radius: var(--radius-md); touch-action: pan-y; }
+.history-charts:focus-visible, .history-table:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
+.history-charts.zoomed { cursor: grab; user-select: none; }
+.history-charts.zoomed:active { cursor: grabbing; }
+.history-ranges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+.history-ranges button { height: 30px; padding: 0 12px; font-size: 12px; }
+.history-ranges button[aria-pressed=true] { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
+.history-axis-titles { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 12px; font-weight: 600; }
+.history-axis-titles > span { display: inline-flex; align-items: center; gap: 6px; }
+.history-key { width: 14px; height: 2px; background: var(--chart-line); }
+.history-key.stock { background: var(--chart-line-stock); }
+.history-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-bottom: 20px; font-size: 11px; color: var(--color-text-muted); }
+.history-charts svg { display: block; max-width: 100%; }
+.history-grid { stroke: var(--chart-grid); }
+.history-axis { fill: var(--color-text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.history-start { stroke: var(--color-text-secondary); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.history-line { fill: none; stroke: var(--chart-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+/* Wider, so it still shows where the price line runs exactly over it. */
+.history-line.stock { stroke: var(--chart-line-stock); stroke-width: 3; }
+.history-dot { fill: var(--chart-line); stroke: var(--color-surface); stroke-width: 2; }
+.history-dot.stock { fill: var(--chart-line-stock); }
+.history-crosshair { stroke: var(--color-border-hover); }
+.history-band, .history-swatch { fill: var(--chart-band-unknown); background: var(--chart-band-unknown); }
+.history-band.uncounted, .history-swatch.uncounted { fill: var(--chart-band-uncounted); background: var(--chart-band-uncounted); }
+.history-band.sold-out, .history-swatch.sold-out { fill: var(--chart-band-sold-out); background: var(--chart-band-sold-out); }
+.history-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; font-weight: 400; color: var(--color-text-muted); }
+.history-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.history-swatch { width: 10px; height: 10px; border-radius: 2px; }
+.history-tooltip {
+  position: absolute; top: 48px; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 12px;
+  pointer-events: none; white-space: nowrap; background: var(--color-surface); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
+}
+.history-tooltip .converted-price { font-weight: 700; }
+.history-time { font-size: 12px; color: var(--color-text-muted); }
+.history-table { max-height: 260px; margin-top: 8px; overflow: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.history-table thead th { position: sticky; top: 0; z-index: 1; background: var(--color-surface-muted); }
+.history-delta { margin-left: 8px; font-size: 12px; color: var(--color-text-muted); white-space: nowrap; }
+@media (max-width: 480px) {
+  .form-dialog.history-dialog { padding: 16px; }
+  .history-dialog .stat-tiles { flex-wrap: wrap; gap: 8px; }
+  .history-dialog .stat-tile { flex: 1 1 auto; min-width: auto; padding: 8px 10px; }
+  .history-value { font-size: 14px; }
+  .history-ranges { gap: 4px; }
+  .history-ranges button { padding: 0 7px; }
+  .history-table :is(th, td) { padding: 8px; }
+  .history-table .history-delta { display: block; margin-left: 0; }
+}
+
+/* The hint names a mouse wheel; touch screens have the scale buttons. */
+@media (hover: none) { .history-foot > [data-i18n] { display: none; } }
 
 /* Add / edit card dialog with official Lycee matches */
 .form-dialog.card-dialog { width: min(920px, 94vw); padding: 28px; }

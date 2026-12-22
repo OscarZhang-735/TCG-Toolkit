@@ -42,6 +42,14 @@ def listing(request: Request, user=Depends(current_user)):
     return {'items': service.list_subscriptions(request.app.state.database, user['id'])}
 
 
+@router.get('/{subscription_id}/history')
+def history(subscription_id: str, request: Request, user=Depends(current_user)):
+    result = service.subscription_history(request.app.state.database, user['id'], subscription_id)
+    if result is None:
+        raise HTTPException(404, detail='subscription_not_found')
+    return result
+
+
 @router.post('', dependencies=[Depends(write_guard)])
 def add(body: SubscribeInput, request: Request, user=Depends(current_user)):
     try:

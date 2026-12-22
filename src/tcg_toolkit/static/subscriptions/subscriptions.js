@@ -18,8 +18,8 @@ export function createSubscriptions(onChange) {
     Object.assign(state, {records: [], busy: new Set(), ready: false, error: '', notice: ''});
     onChange();
   }
-  async function call(url, method, body) {
-    const response = await request(url, {method, signal: controller.signal, cache: 'no-store',
+  async function call(url, method, body, signal = controller.signal) {
+    const response = await request(url, {method, signal, cache: 'no-store',
       ...(method === 'GET' ? {} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body ?? {})})});
     const data = response.status === 204 ? null : await response.json();
     if (!response.ok) {
@@ -82,6 +82,6 @@ export function createSubscriptions(onChange) {
     }
   }
   return {state, bubbleStarted: item => messages.started(subscriptionKey(item)), dismissNotice() { state.notice = ''; onChange(); },
-    find, clear, load, forget, toggle: item => operate(item, !find(item)), add: item => operate(item, true), remove: item => operate(item, false),
+    find, clear, load, forget, history: (record, signal) => call(`/api/subscriptions/${record.id}/history`, 'GET', null, signal), toggle: item => operate(item, !find(item)), add: item => operate(item, true), remove: item => operate(item, false),
     activate(api) {clear(); request = api; return load();}};
 }

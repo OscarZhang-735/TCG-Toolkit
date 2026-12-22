@@ -60,6 +60,14 @@
   --red-600: #d7263d;
   --color-required: var(--red-600);
 
+  /* History chart: price and stock lines, sold-out shading, and baseline strips where the count is missing */
+  --chart-line: var(--color-primary);
+  --chart-line-stock: #2a78d6;
+  --chart-grid: var(--color-border);
+  --chart-band-sold-out: var(--gray-200);
+  --chart-band-uncounted: color-mix(in srgb, var(--chart-line-stock) 40%, var(--color-surface));
+  --chart-band-unknown: var(--gray-400);
+
   /* Rarity badges (tiers from rarities.js) */
   --rarity-normal: var(--color-primary);
   --rarity-normal-text: var(--color-on-primary);

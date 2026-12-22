@@ -5,6 +5,7 @@ import {createFavorites, cardKey} from './collection/favorites.js';
 import {bindFavoriteGroups} from './collection/favorite-groups-ui.js';
 import {createSelection} from './collection/favorite-selection.js';
 import {createSubscriptions, subscriptionKey} from './subscriptions/subscriptions.js';
+import {bindSubscriptionHistory} from './subscriptions/subscription-history-ui.js';
 import {t, applyLanguage, setLanguage, getLanguage} from './i18n.js';
 import {loadResults} from './catalog/logic.js';
 import {rarityBadge, cardImage} from './catalog/card-view.js';
@@ -59,6 +60,7 @@ function renderCurrency() {
   renderCurrencyStatus(); render(); renderFavorites(); renderCartSummary(); cartPage.render();
   setCardsCurrency(displayCurrency, exchangeRate);
   setGradedCurrency(displayCurrency, exchangeRate);
+  subscriptionHistory.render();
 }
 $('currency').addEventListener('change', async () => {
   const target = $('currency').value, request = ++currencyRequest;
@@ -98,6 +100,8 @@ const favorites = createFavorites(removedItem => {
 });
 const favoriteGroups = bindFavoriteGroups(favorites);
 const subscriptions = createSubscriptions(() => {render(); renderFavorites(); renderNotice();});
+const subscriptionHistory = bindSubscriptionHistory({load: subscriptions.history,
+  currency: () => ({currency: displayCurrency, rate: exchangeRate})});
 const selection = createSelection(favorites, subscriptions, () => renderFavorites());
 let cartPage = null;
 const cartStock = createCartStock(() => cartPage?.render());
@@ -294,7 +298,16 @@ function subscriptionToggle(item) {
 // Refresh and subscribe act on saved cards, so they only appear on the favorites page.
 function favoritePageActions(item) {
   if (!favorites.find(item) || location.hash !== '#favorites') return [];
-  return [favoriteRefresh(item), ...(favorites.state.groups.length ? [favoriteMove(item)] : []), subscriptionToggle(item)];
+  return [favoriteRefresh(item), ...(favorites.state.groups.length ? [favoriteMove(item)] : []), subscriptionToggle(item),
+    ...(subscriptions.find(item) ? [historyButton(item)] : [])];
+}
+function historyButton(item) {
+  const button = el('button', 'icon-button fav-history'); button.type = 'button';
+  button.append(icon('bi-graph-up'));
+  button.setAttribute('aria-label', t('subscription_history')); button.title = button.getAttribute('aria-label');
+  button.disabled = subscriptions.state.busy.has(subscriptionKey(item));
+  button.addEventListener('click', () => { const record = subscriptions.find(item); if (record) subscriptionHistory.open(item, record); });
+  return button;
 }
 function favoriteMove(item) {
   const busy = favorites.state.busy.has(cardKey(item));
@@ -617,7 +630,7 @@ function renderSourceTips() {
 }
 function refreshLanguage() {
   applyLanguage(document); $('language').value = getLanguage(); renderSourceTips();
-  setStatus(statusKey, statusIcon); renderErrors(); renderCurrencyStatus(); validateSearch(); render(); renderFavorites(); renderCartSummary(); renderCartNav(); cartSettings.render(); cartPage.render(); renderNotice(); hobbystationSettings.render(); cardmaxSettings.render();
+  setStatus(statusKey, statusIcon); renderErrors(); renderCurrencyStatus(); validateSearch(); render(); renderFavorites(); renderCartSummary(); renderCartNav(); cartSettings.render(); cartPage.render(); renderNotice(); hobbystationSettings.render(); cardmaxSettings.render(); subscriptionHistory.render();
 }
 $('language').addEventListener('change', () => {setLanguage($('language').value); refreshLanguage();});
 $('detail-cancel').addEventListener('click', () => $('detail-dialog').close());
@@ -627,7 +640,7 @@ refreshLanguage(); setView(view);
 
 export function clearUser() {
   guest = false; ++batch; ++currencyRequest; controller?.abort(); controller = null;
-  proxySettings.clear(); favoriteGroups.close(); $('favorites-bulk-remove-dialog').close(); selection.clear(); favorites.clear(); subscriptions.clear(); clearCards(); clearGraded(); cartSettings.reset(); hobbystationSettings.reset(); cardmaxSettings.reset(); hobbystationSettings.render(); cardmaxSettings.render(); hsCart.clear(); cmCart.clear(); cartPage.close(); productDetails.clear(); cartStock.clear(); cart.clear();
+  proxySettings.clear(); favoriteGroups.close(); subscriptionHistory.close(); $('favorites-bulk-remove-dialog').close(); selection.clear(); favorites.clear(); subscriptions.clear(); clearCards(); clearGraded(); cartSettings.reset(); hobbystationSettings.reset(); cardmaxSettings.reset(); hobbystationSettings.render(); cardmaxSettings.render(); hsCart.clear(); cmCart.clear(); cartPage.close(); productDetails.clear(); cartStock.clear(); cart.clear();
   userId = null; notificationEmail = null; showDetails = false; items = []; history = []; started = false; errors = [];
   displayCurrency = 'JPY'; exchangeRate = 1; currencyStatus = null;
   $('currency').value = 'JPY'; $('keyword').value = ''; $('stop').hidden = true;
