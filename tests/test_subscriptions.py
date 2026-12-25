@@ -1,9 +1,14 @@
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 import json
 from threading import Event
 from types import SimpleNamespace
 
 from tcg_toolkit.catalog.errors import ProductSourceError
+from bs4 import BeautifulSoup
+import httpx
+from PIL import Image
+from tcg_toolkit.subscriptions import previews
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import event, func, select
@@ -11,6 +16,7 @@ from sqlalchemy import event, func, select
 from auth_helpers import register_user
 from tcg_toolkit.persistence.models import Favorite, Subscription, SubscriptionEmail, SubscriptionRun, User
 from tcg_toolkit.subscriptions import service as api
+from tcg_toolkit.subscriptions.messages import digest_message
 from tcg_toolkit.subscriptions.worker import SubscriptionWorker
 from tcg_toolkit.web import app
 
@@ -27,6 +33,49 @@ def snapshot(url=URL, price=100, quantity=5):
                 image_url=None, price=price, currency='JPY', stock_quantity=quantity,
                 stock_status='in_stock' if quantity else 'out_of_stock', stock_text=str(quantity),
                 product_url=url)
+
+
+def test_digest_previews_and_placeholder(monkeypatch):
+    hs = 'https://www.hobbystation-single.jp/html/upload/save_image/ws/card.jpg'
+    cm = 'https://makeshop-multi-images.akamaized.net/cardmax/itemimages/card.jpg'
+    image = BytesIO()
+    Image.new('RGB', (400, 560), 'blue').save(image, 'JPEG')
+
+    def respond(request):
+        if str(request.url) == hs:
+            assert request.headers['Referer'] == 'https://www.hobbystation-single.jp/'
+        elif request.url.path == '/timeout.jpg':
+            raise httpx.ReadTimeout('timeout')
+        elif request.url.path == '/broken.jpg':
+            return httpx.Response(200, headers={'Content-Type': 'image/jpeg'}, content=b'broken')
+        else:
+            assert str(request.url) == cm
+        return httpx.Response(200, headers={'Content-Type': 'image/jpeg'}, content=image.getvalue())
+
+    client = httpx.Client(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(previews.httpx, 'Client', lambda **kwargs: client)
+    urls = [(None, hs), (cm, None), (None, None), (None, 'javascript:void(0)'),
+            (None, 'https://card.yuyu-tei.jp/timeout.jpg'), (None, 'https://card.yuyu-tei.jp/broken.jpg')]
+    changes = [dict(before=dict(snapshot(), image_url=old),
+                    after=dict(snapshot(price=80), image_url=new), checked_at=NOW) for old, new in urls]
+    message = digest_message('user@example.com', 'test', '2027-01-01', changes)
+    soup = BeautifulSoup(message.get_body(('html',)).get_content(), 'html.parser')
+    images = {'cid:' + part['Content-ID'][1:-1]: part.get_content()
+              for part in message.walk() if part.get_content_maintype() == 'image'}
+    assert len(images) == 2
+    titles = soup.find_all('a', string='<Card & name>')
+    assert len(titles) == len(urls)
+    for index, title in enumerate(titles):
+        preview = title.parent.find_previous_sibling('td')
+        assert preview.a['href'] == URL
+        assert preview.img['alt'] == title.string
+        data = images[preview.img['src']]
+        if index < 2:
+            assert Image.open(BytesIO(data)).format == 'JPEG'
+            assert Image.open(BytesIO(data)).width <= 192
+        else:
+            assert data == previews.PLACEHOLDER
+    assert 'cid:' not in message.get_body(('plain',)).get_content()
 
 
 class Mailer:

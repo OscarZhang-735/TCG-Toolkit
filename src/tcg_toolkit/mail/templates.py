@@ -1,8 +1,8 @@
 """Two email families sharing a table layout and inline, email-safe styles.
 
 Every email is bilingual: Chinese first, then English. Colours follow the web
-UI's neutral palette (static/theme.css); no external fonts, images or scripts,
-so clients that block remote content render fully.
+UI's neutral palette (static/theme.css). Digest thumbnails are optional so
+clients that block remote images still show all offer details.
 """
 from datetime import datetime
 from html import escape
@@ -113,6 +113,12 @@ def digest_sections(changes):
             yield f'{name} ({len(items)})', link_text, items
 
 
+def _digest_preview(image_url, product_url, name):
+    return f'''<td width="20%" valign="top" style="padding-right:12px">
+<a href="{product_url}"><img src="{escape(image_url)}" alt="{name}" width="96" style="display:block;width:100%;max-width:96px;height:auto;border:0;border-radius:5px"></a>
+</td>'''
+
+
 def _digest_card(change, link_text, divider):
     before, after = change['before'], change['after']
     rarity = after.get('rarity')
@@ -127,11 +133,16 @@ def _digest_card(change, link_text, divider):
     rows = (_change_row('价格 Price', f"{before['price']:,} JPY", f"{after['price']:,} JPY", after['price'] < before['price'])
             + _change_row('库存 Stock', stock_label(before), stock_label(after), improved))
     border = f'border-top:1px solid {BORDER};' if divider else ''
+    product_url, name = escape(after['product_url']), escape(after['name'])
+    preview = _digest_preview(change['preview_src'], product_url, name)
     return f'''<tr><td style="{border}padding:16px 0">
-<a href="{escape(after['product_url'], quote=True)}" style="font-size:15px;font-weight:bold;line-height:1.5;color:{TEXT};text-decoration:none;overflow-wrap:anywhere">{escape(after['name'])}</a>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="table-layout:fixed"><tr>
+{preview}<td valign="top" style="overflow-wrap:anywhere">
+<a href="{product_url}" style="font-size:15px;font-weight:bold;line-height:1.5;color:{TEXT};text-decoration:none;overflow-wrap:anywhere">{name}</a>
 <div style="margin:4px 0 8px;font-size:12px;line-height:20px;color:{MUTED}">{badge}{escape(after['card_number'])}</div>
 <table role="presentation" cellspacing="0" cellpadding="0">{rows}</table>
-<a href="{escape(after['product_url'], quote=True)}" style="display:inline-block;margin-top:8px;font-size:13px;color:{TEXT};text-decoration:underline">{link_text}</a>
+<a href="{product_url}" style="display:inline-block;margin-top:8px;font-size:13px;color:{TEXT};text-decoration:underline">{link_text}</a>
+</td></tr></table>
 </td></tr>'''
 
 

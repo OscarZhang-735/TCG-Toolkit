@@ -1,6 +1,9 @@
 """Compose the price and stock change digest."""
 from datetime import datetime
 from email.message import EmailMessage
+from email.utils import make_msgid
+
+from .previews import PLACEHOLDER, card_previews
 
 from ..mail.templates import digest_html, digest_sections, digest_subject, digest_titles, favorites_url, stock_label
 
@@ -25,5 +28,14 @@ def digest_message(recipient, email_id, run_date, changes):
             text.extend([title, price, quantity, checked, url, ''])
     text.append(f'前往 TCG Toolkit 查看 · Open TCG Toolkit：{favorites_url()}')
     message.set_content('\n'.join(text))
-    message.add_alternative(digest_html(run_date, changes), subtype='html')
+    attachments = {}
+    cards = []
+    for change, image in zip(changes, card_previews(changes)):
+        if image not in attachments:
+            attachments[image] = make_msgid(domain='tcg-toolkit.local')
+        cards.append(dict(change, preview_src='cid:' + attachments[image][1:-1]))
+    message.add_alternative(digest_html(run_date, cards), subtype='html')
+    html = message.get_body(('html',))
+    for image, cid in attachments.items():
+        html.add_related(image, maintype='image', subtype='png' if image == PLACEHOLDER else 'jpeg', cid=cid)
     return message
